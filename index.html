@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Три белые розы</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #020203;
+      overflow: hidden;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let W = 0, H = 0, DPR = 1;
+  let startTime = performance.now();
+
+  // Дуэт спрайтов: жемчужно-белый и тёплый слоново-серебристый
+  const TOKENS = [
+    "л", "е", "п", "е", "с", "т", "о", "к", "б", "е", "л", "ы", "й",
+    "р", "о", "з", "а", "т", "ы", "с", "в", "е", "т", "н", "е", "ж",
+    "н", "о", "с", "т", "ь", "ц", "в", "е", "т", "и", "с", "и", "я",
+    "й", "м", "е", "ч", "т", "а", "д", "а", "р", "ю", "бел", "роз",
+    "свет", "неж", "дар", "ты", "чист", "утро", "роса", "лепесток"
+  ];
+
+  const SPRITES_PEARL = [];
+  const SPRITES_IVORY = [];
+  const SPRITES_LEAF = [];
+
+  let particles = [];
+
+  function smoothstep(edge0, edge1, x) {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  // Детерминированный генератор для стабильной формы без «дрожания» при ресайзе
+  function createRng(seed) {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return () => {
+      s = (s * 16807) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
+  }
+
+  // Предрендер маленького полупрозрачного светящегося текста в спрайт
+  function makeTextSprite(text, colorCore, colorGlow, scale = 2.5) {
+    const off = document.createElement('canvas');
+    const fontSize = 15;
+    const pad = 14;
+    const tmpCtx = off.getContext('2d');
+    tmpCtx.font = `300 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    const metrics = tmpCtx.measureText(text);
+    const w = Math.ceil(metrics.width + pad * 2);
+    const h = Math.ceil(fontSize * 1.6 + pad * 2);
+
+    off.width = Math.ceil(w * scale);
+    off.height = Math.ceil(h * scale);
+
+    const c = off.getContext('2d');
+    c.scale(scale, scale);
+    c.font = `300 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    // Мягкое гало
+    const grad = c.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w * 0.55);
+    grad.addColorStop(0, colorGlow);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, w, h);
+
+    // Сам символ
+    c.fillStyle = colorCore;
+    c.fillText(text, w / 2, h / 2);
+
+    return { canvas: off, w, h };
+  }
+
+  function buildSprites() {
+    SPRITES_PEARL.length = 0;
+    SPRITES_IVORY.length = 0;
+    SPRITES_LEAF.length = 0;
+
+    for (const t of TOKENS) {
+      SPRITES_PEARL.push(makeTextSprite(t, 'rgba(255,255,255,0.92)', 'rgba(230,240,255,0.22)'));
+      SPRITES_IVORY.push(makeTextSprite(t, 'rgba(250,246,238,0.88)', 'rgba(255,245,225,0.18)'));
+      SPRITES_LEAF.push(makeTextSprite(t, 'rgba(205,222,210,0.75)', 'rgba(160,190,170,0.14)'));
+    }
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+  }
+
+  // Генерация одной органичной розы (без прямых граней)
+  function addRose(out, opts) {
+    const {
+      cx, cy, radius, rotation, squashX, squashY,
+      variant, count, roseId, isLeft, isRight
+    } = opts;
+
+    const rng = createRng(1000 + variant * 777);
+    const rotCos = Math.cos(rotation);
+    const rotSin = Math.sin(rotation);
+
+    const pushPoint = (lx, ly, layer, importance, useLeaf = false) => {
+      // Поворот и сжатие локальных координат
+      const sx = lx * squashX;
+      const sy = ly * squashY;
+      const rx = sx * rotCos - sy * rotSin;
+      const ry = sx * rotSin + sy * rotCos;
+
+      const nx = cx + rx * radius;
+      const ny = cy + ry * radius;
+
+      out.push({
+        roseId,
+        nx,
+        ny,
+        layer,
+        importance,
+        useLeaf,
+        tokenIndex: Math.floor(rng() * TOKENS.length),
+        palette: useLeaf ? 2 : (rng() < 0.72 ? 0 : 1),
+        scale: (0.052 + rng() * 0.036) * (0.82 + 0.28 * importance),
+        alpha: (0.14 + 0.26 * importance) * (0.78 + 0.22 * rng()),
+        phase: rng() * Math.PI * 2,
+        delay: 0.25 + rng() * 1.25 + layer * 0.22,
+        swirl: (rng() - 0.5) * 0.9,
+        driftR: 0.06 + rng() * 0.16
+      });
+    };
+
+    // 1. Спиральная сердцевина бутона (узнаваемый завиток розы)
+    const coreCount = Math.floor(count * 0.16);
+    const coreStartAngle = (isLeft ? 0.5 : isRight ? 2.1 : 0.2) + variant * 0.4;
+    for (let i = 0; i < coreCount; i++) {
+      const u = Math.pow(rng(), 0.85);
+      const theta = coreStartAngle + u * 4.6 * Math.PI;
+      // Логарифмическая спираль с мягкой волной
+      const r = (0.045 + 0.21 * Math.pow(u, 0.88)) *
+                (1 + 0.07 * Math.sin(theta * 2.0 + variant));
+      const jitterR = (rng() - 0.5) * 0.024;
+      const jitterA = (rng() - 0.5) * 0.07;
+
+      const rr = r + jitterR;
+      const a = theta + jitterA;
+      const lx = rr * Math.cos(a);
+      const ly = rr * Math.sin(a);
+
+      const imp = 0.65 + 0.35 * (1 - u * 0.45);
+      pushPoint(lx, ly, 0, imp);
+    }
+
+    // 2. Внутренние и средние чашевидные лепестки (6 ярусов по золотому углу)
+    const petalCount = Math.floor(count * 0.58);
+    const layers = 6;
+    const goldenAngle = 2.39996323;
+
+    for (let i = 0; i < petalCount; i++) {
+      const l = Math.floor(rng() * layers);
+      const uLayer = l / (layers - 1);
+
+      const layerR = 0.22 + 0.62 * Math.pow(uLayer, 0.92);
+      const petalsInLayer = 3 + (l % 3); // 3..5 лепестков в ярусе
+      const pIdx = Math.floor(rng() * petalsInLayer);
+
+      const thetaCenter = pIdx * (Math.PI * 2 / petalsInLayer) +
+                          l * goldenAngle +
+                          variant * 1.15 +
+                          (isLeft ? -0.4 : isRight ? 0.6 : 0);
+
+      // Параметр вдоль дуги лепестка [-1, 1]
+      const s = (rng() * 2 - 1) * (0.85 + 0.15 * rng());
+      const halfWidth = (0.68 - 0.22 * uLayer) * (1 + 0.08 * Math.sin(l * 2.7));
+
+      // Округлая верхушка лепестка (без острых углов)
+      const arch = Math.pow(Math.max(0, Math.cos(s * Math.PI * 0.5)), 0.72);
+      const organicWave = 1 + 0.055 * Math.cos(s * 4.5 + l * 1.3 + variant);
+
+      const rOuter = layerR * (0.72 + 0.28 * arch) * organicWave;
+      const thickness = (0.052 + 0.042 * uLayer) * arch;
+      const rInner = Math.max(0.06, rOuter - thickness);
+
+      // Смещение к верхнему краю лепестка для чёткости силуэта
+      const v = Math.pow(rng(), 0.65);
+      const r = rInner + (rOuter - rInner) * v;
+      const theta = thetaCenter + s * halfWidth;
+
+      const lx = r * Math.cos(theta);
+      const ly = r * Math.sin(theta);
+
+      // Края лепестков светятся сильнее
+      const imp = 0.32 + 0.55 * v + 0.13 * uLayer;
+      pushPoint(lx, ly, 1 + uLayer, imp);
+    }
+
+    // 3. Внешние крупные волнистые лепестки (нежные, асимметричные)
+    const outerCount = Math.floor(count * 0.19);
+    const outerPetals = 6;
+    const outerAngleOffset = (isLeft ? -0.55 : isRight ? 0.75 : -0.15) + variant * 0.7;
+
+    for (let i = 0; i < outerCount; i++) {
+      const p = Math.floor(rng() * outerPetals);
+      const thetaCenter = outerAngleOffset + p * (Math.PI * 2 / outerPetals) +
+                          (rng() - 0.5) * 0.16;
+      const s = rng() * 2 - 1;
+
+      const arch = Math.pow(Math.max(0, Math.cos(s * Math.PI * 0.5)), 0.62);
+      // Слегка вытянутые/раскрытые лепестки у разных роз
+      const baseReach = (isLeft && p === 2) ? 1.08 :
+                        (isRight && p === 4) ? 1.06 : 0.94;
+      const wave = 0.042 * Math.sin(s * 5.5 + p * 1.8 + variant);
+
+      const rOuter = baseReach * (0.76 + 0.27 * arch) + wave;
+      const rInner = Math.max(0.3, rOuter - 0.115 * arch);
+      const v = Math.pow(rng(), 0.55);
+      const r = rInner + (rOuter - rInner) * v;
+      const theta = thetaCenter + s * (0.56 + 0.07 * Math.cos(p + variant));
+
+      const lx = r * Math.cos(theta);
+      const ly = r * Math.sin(theta);
+
+      const imp = 0.28 + 0.52 * v;
+      pushPoint(lx, ly, 4.5, imp);
+    }
+
+    // 4. Мягкая дымка по контуру (убирает любые резкие границы силуэта)
+    const haloCount = Math.floor(count * 0.07);
+    for (let i = 0; i < haloCount; i++) {
+      const theta = rng() * Math.PI * 2;
+      const r = 0.88 + Math.pow(rng(), 1.6) * 0.26;
+      const lx = r * Math.cos(theta);
+      const ly = r * Math.sin(theta);
+      pushPoint(lx, ly, 5.2, 0.16 + 0.18 * rng());
+    }
+  }
+
+  // Нежные изогнутые листья и чашелистики под тремя розами (только плавные Безье)
+  function addSoftLeaves(out) {
+    const rng = createRng(9091);
+
+    const leaves = [
+      // Левый изогнутый лист
+      { p0: [-0.48, 0.28], p1: [-0.76, 0.42], p2: [-0.86, 0.62], count: 95 },
+      // Центральный нижний лист-опора
+      { p0: [-0.04, 0.38], p1: [0.04, 0.66], p2: [-0.02, 0.88], count: 110 },
+      // Правый изогнутый лист
+      { p0: [0.50, 0.30], p1: [0.76, 0.46], p2: [0.84, 0.64], count: 95 },
+      // Переходные мягкие листики между розами
+      { p0: [-0.26, 0.28], p1: [-0.34, 0.52], p2: [-0.20, 0.68], count: 75 },
+      { p0: [0.28, 0.30], p1: [0.36, 0.54], p2: [0.22, 0.70], count: 75 }
+    ];
+
+    for (const leaf of leaves) {
+      const [x0, y0] = leaf.p0;
+      const [x1, y1] = leaf.p1;
+      const [x2, y2] = leaf.p2;
+
+      for (let i = 0; i < leaf.count; i++) {
+        const u = rng();
+        // Квадратичная кривая Безье
+        const omt = 1 - u;
+        const bx = omt * omt * x0 + 2 * omt * u * x1 + u * u * x2;
+        const by = omt * omt * y0 + 2 * omt * u * y1 + u * u * y2;
+
+        // Касательная и нормаль для мягкой ширины листа
+        const tx = 2 * omt * (x1 - x0) + 2 * u * (x2 - x1);
+        const ty = 2 * omt * (y1 - y0) + 2 * u * (y2 - y1);
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+
+        // Ширина листа: плавная арка sin(u*pi), нулевая на концах
+        const width = Math.sin(u * Math.PI) * 0.095 * (0.75 + 0.25 * Math.sin(u * 7));
+        const offset = (rng() * 2 - 1) * width;
+
+        // Небольшой органичный изгиб
+        const curveBend = Math.sin(u * Math.PI) * 0.025;
+        const fx = bx + nx * (offset + curveBend);
+        const fy = by + ny * (offset + curveBend);
+
+        out.push({
+          roseId: 9,
+          nx: fx,
+          ny: fy,
+          layer: 6,
+          importance: 0.25 + 0.25 * Math.sin(u * Math.PI),
+          useLeaf: true,
+          tokenIndex: Math.floor(rng() * TOKENS.length),
+          palette: 2,
+          scale: (0.042 + rng() * 0.024),
+          alpha: 0.12 + 0.16 * Math.sin(u * Math.PI),
+          phase: rng() * Math.PI * 2,
+          delay: 1.1 + u * 0.9 + rng() * 0.5,
+          swirl: (rng() - 0.5) * 0.5,
+          driftR: 0.05 + rng() * 0.09
+        });
+      }
+    }
+  }
+
+  function initScene() {
+    particles = [];
+
+    // Три отчётливо разных розы в композиции букета
+    // 1) Левая роза — чуть меньше, наклонена влево, 3/4 ракурс
+    addRose(particles, {
+      cx: -0.56, cy: 0.04, radius: 0.405,
+      rotation: -0.36, squashX: 0.87, squashY: 1.03,
+      variant: 2, count: 470, roseId: 1, isLeft: true, isRight: false
+    });
+
+    // 2) Правая роза — более собранный бутон с наклоном вправо
+    addRose(particles, {
+      cx: 0.57, cy: 0.08, radius: 0.385,
+      rotation: 0.42, squashX: 0.88, squashY: 1.02,
+      variant: 3, count: 450, roseId: 3, isLeft: false, isRight: true
+    });
+
+    // 3) Центральная роза — самая крупная, пышная, анфас, чуть выше
+    addRose(particles, {
+      cx: 0.0, cy: -0.10, radius: 0.535,
+      rotation: -0.05, squashX: 0.98, squashY: 1.0,
+      variant: 1, count: 690, roseId: 2, isLeft: false, isRight: false
+    });
+
+    // Мягкие листья для завершённости букета
+    addSoftLeaves(particles);
+  }
+
+  function render(now) {
+    const t = (now - startTime) / 1000;
+
+    // Глубокий чёрный фон
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#020203';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.scale(DPR, DPR);
+
+    // Масштаб композиции под любой экран (и телефон, и ПК)
+    const baseScale = Math.min(W * 0.44, H * 0.40);
+    const centerX = W * 0.5;
+    const centerY = H * 0.45;
+
+    // Лёгкое общее дыхание букета
+    const bouquetSwayX = Math.sin(t * 0.48) * 5.5;
+    const bouquetSwayY = Math.cos(t * 0.39) * 4.0;
+
+    // Свечение включаем для воздушного эффекта лепестков
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      // Плавное появление по формуле smoothstep из оригинального кода
+      const fade = smoothstep(p.delay, p.delay + 1.65, t);
+      if (fade <= 0.004) continue;
+
+      // Индивидуальное покачивание каждой розы
+      const rosePhase = p.roseId * 1.7;
+      const roseBreath = 1 + Math.sin(t * 0.85 + rosePhase) * 0.012;
+      const roseSwayX = Math.sin(t * 0.6 + rosePhase) * 0.008;
+      const roseSwayY = Math.cos(t * 0.52 + rosePhase) * 0.006;
+
+      // Локальное смещение при сборке (закручивание к центру, без рывков)
+      const inv = 1 - fade;
+      const angSwirl = inv * p.swirl * 0.85;
+      const rDrift = inv * p.driftR;
+
+      const localX = (p.nx * roseBreath + roseSwayX) + Math.cos(p.phase + t * 0.35) * (0.0025 + rDrift);
+      const localY = (p.ny * roseBreath + roseSwayY) + Math.sin(p.phase + t * 0.31) * (0.0025 + rDrift);
+
+      const cosS = Math.cos(angSwirl);
+      const sinS = Math.sin(angSwirl);
+      const rotX = localX * cosS - localY * sinS;
+      const rotY = localX * sinS + localY * cosS;
+
+      const screenX = centerX + rotX * baseScale + bouquetSwayX * fade;
+      const screenY = centerY + rotY * baseScale + bouquetSwayY * fade;
+
+      // Лёгкое мерцание лепестков
+      const shimmer = 0.82 + 0.18 * Math.sin(t * 1.45 + p.phase);
+      const finalAlpha = p.alpha * fade * shimmer;
+
+      const paletteArr = p.palette === 0 ? SPRITES_PEARL :
+                         p.palette === 1 ? SPRITES_IVORY : SPRITES_LEAF;
+      const sprite = paletteArr[p.tokenIndex];
+
+      // Размер текста чуть меньше и деликатнее
+      const drawW = sprite.w * p.scale;
+      const drawH = sprite.h * p.scale;
+
+      ctx.globalAlpha = Math.min(1, finalAlpha);
+      ctx.drawImage(
+        sprite.canvas,
+        screenX - drawW * 0.5,
+        screenY - drawH * 0.5,
+        drawW,
+        drawH
+      );
+    }
+
+    ctx.restore();
+    requestAnimationFrame(render);
+  }
+
+  // Запуск и плавный адаптив
+  buildSprites();
+  resize();
+  initScene();
+  requestAnimationFrame(render);
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 80);
+  });
+})();
+</script>
+</body>
+</html>
