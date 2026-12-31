@@ -3,14 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Три белые розы</title>
+  <title>для Ирисочки</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
     html, body {
       width: 100%;
       height: 100%;
-      background: #000;
       overflow: hidden;
+      background-color: #000000;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
       touch-action: none;
     }
     canvas {
@@ -18,484 +24,478 @@
       width: 100vw;
       height: 100vh;
     }
+    .badge {
+      position: fixed;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 12, 16, 0.58);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 10px 18px;
+      color: rgba(245, 245, 250, 0.88);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: clamp(10px, 2.3vw, 12px);
+      line-height: 1.55;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+      text-align: left;
+      z-index: 10;
+    }
+    .badge .dim {
+      color: rgba(200, 208, 225, 0.55);
+    }
+    .badge .kw {
+      color: rgba(214, 228, 255, 0.92);
+    }
+    .badge .str {
+      color: rgba(255, 255, 255, 0.96);
+    }
   </style>
 </head>
 <body>
-<canvas id="scene"></canvas>
+  <div class="badge" aria-hidden="true">
+    <div class="dim">roses.js — код</div>
+    <div><span class="kw">const</span> card = { title: <span class="str">"Три белые розы для Иры"</span>, wish };</div>
+    <div><span class="kw">const</span> message = <span class="str">"Нежность в каждом символе."</span>;</div>
+  </div>
 
-<script>
-(() => {
-  const canvas = document.getElementById('scene');
-  const ctx = canvas.getContext('2d', { alpha: false });
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    (function () {
+      'use strict';
 
-  let W = 0, H = 0, DPR = 1;
-  let startTime = performance.now();
-
-  const TOKENS = [
-    "л","е","п","е","с","т","о","к","б","е","л","ы","й",
-    "р","о","з","а","т","ы","с","в","е","т","н","е","ж",
-    "н","о","с","т","ь","ц","в","е","т","и","с","и","я",
-    "й","м","е","ч","т","а","д","а","р","ю","чист","утро",
-    "роса","свет","бел","неж","любовь","весна","рассвет",
-    "шепот","тихо","нежно","близко","сердце","дар","светл"
-  ];
-
-  function smoothstep(edge0, edge1, x) {
-    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-    return t * t * (3 - 2 * t);
-  }
-
-  function createRng(seed) {
-    let s = seed % 2147483647;
-    if (s <= 0) s += 2147483646;
-    return () => {
-      s = (s * 16807) % 2147483647;
-      return (s - 1) / 2147483646;
-    };
-  }
-
-  // Генерация одной розы с чёткими чашевидными лепестками
-  function generateRose(opts) {
-    const {
-      cx, cy, radius, rotation, squashX, squashY,
-      variant, count, coreOffsetX = 0, coreOffsetY = 0,
-      outerDirection = 0, isRight = false
-    } = opts;
-
-    const rng = createRng(3000 + variant * 911);
-    const cosR = Math.cos(rotation);
-    const sinR = Math.sin(rotation);
-    const pts = [];
-
-    const add = (lx, ly, kind, importance, alphaMul = 1) => {
-      // Наклон/сжатие
-      const sx = lx * squashX;
-      const sy = ly * squashY;
-      // Поворот
-      const rx = sx * cosR - sy * sinR;
-      const ry = sx * sinR + sy * cosR;
-
-      let baseAlpha, fontSize;
-      if (kind === 'rim') {
-        // Яркий контур лепестка
-        baseAlpha = (0.72 + 0.26 * importance) * alphaMul;
-        fontSize = 13.5 + rng() * 4.2;
-      } else if (kind === 'core') {
-        baseAlpha = (0.68 + 0.28 * importance) * alphaMul;
-        fontSize = 12.5 + rng() * 3.5;
-      } else if (kind === 'leaf') {
-        baseAlpha = (0.38 + 0.28 * importance) * alphaMul;
-        fontSize = 11.0 + rng() * 3.0;
-      } else {
-        // Внутренняя часть лепестка — мягче
-        baseAlpha = (0.34 + 0.36 * importance) * alphaMul;
-        fontSize = 11.5 + rng() * 3.6;
-      }
-
-      pts.push({
-        x: cx + rx * radius,
-        y: cy + ry * radius,
-        token: TOKENS[Math.floor(rng() * TOKENS.length)],
-        fontSize,
-        alpha: Math.min(0.98, baseAlpha),
-        kind,
-        warm: kind !== 'leaf' && rng() < 0.22,
-        pink: kind !== 'leaf' && rng() < 0.06,
-        delay: 0.12 + rng() * 0.55
+      // ============================================================
+      // 1. RENDERER, SCENE, CAMERA
+      // ============================================================
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance'
       });
-    };
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x000000, 1);
+      document.body.appendChild(renderer.domElement);
 
-    // 1) Спиральная сердцевина бутона (узнаваемый завиток розы)
-    const coreCount = Math.floor(count * 0.20);
-    const spiralTurns = 3.6 + variant * 0.35;
-    const startAngle = variant * 1.3 + outerDirection * 1.8;
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(
+        38,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        100
+      );
 
-    for (let i = 0; i < coreCount; i++) {
-      const u = Math.pow(rng(), 0.85);
-      const theta = startAngle + u * spiralTurns * Math.PI * 2;
-      const r = (0.025 + 0.21 * Math.pow(u, 0.85)) *
-                (1 + 0.08 * Math.sin(theta * 2.5 + variant));
-      const rr = r + (rng() - 0.5) * 0.015;
-      const a = theta + (rng() - 0.5) * 0.06;
+      // ============================================================
+      // 2. PRE-RENDERED RUSSIAN WORD ATLAS (SINGLE CANVAS TEXTURE)
+      // ============================================================
+      const WORDS = [
+        'Ира', 'люблю', 'красотка', 'милашка',
+        'родная', 'любимая', 'нежность', 'солнышко',
+        'зайка', 'моя', 'белая роза', 'счастье',
+        'свет', 'сердце', 'Ира', 'нежность'
+      ];
+      const ATLAS_COLS = 4;
+      const ATLAS_ROWS = 4;
+      const CELL_W = 256;
+      const CELL_H = 128;
 
-      const lx = coreOffsetX + rr * Math.cos(a);
-      const ly = coreOffsetY + rr * Math.sin(a);
-      add(lx, ly, u > 0.35 ? 'core' : 'rim', 0.75 + 0.25 * (1 - u * 0.4));
-    }
+      function createWordAtlas() {
+        const canvas = document.createElement('canvas');
+        canvas.width = ATLAS_COLS * CELL_W;
+        canvas.height = ATLAS_ROWS * CELL_H;
+        const ctx = canvas.getContext('2d');
 
-    // Вспомогательная функция для одного чашевидного лепестка
-    const addPetal = (phi, r0, len, spread, density, waveAmp, waveFreq, brightness, layerDelay) => {
-      const total = Math.max(8, Math.floor(density));
-      for (let i = 0; i < total; i++) {
-        const isRim = rng() < 0.44;
-        const isSide = rng() < 0.22;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
 
-        let t, v;
-        if (isRim) {
-          // Верхний округлый край лепестка
-          t = (rng() * 2 - 1) * 0.96;
-          v = 0.80 + rng() * 0.20;
-        } else if (isSide) {
-          // Боковые сгибы лепестка
-          t = (rng() < 0.5 ? -1 : 1) * (0.78 + rng() * 0.20);
-          v = rng() * 0.92;
-        } else {
-          // Мягкая внутренняя поверхность
-          t = (rng() * 2 - 1) * 0.88;
-          v = 0.08 + rng() * 0.68;
+        for (let i = 0; i < WORDS.length; i++) {
+          const col = i % ATLAS_COLS;
+          const row = Math.floor(i / ATLAS_COLS);
+          const cx = col * CELL_W + CELL_W * 0.5;
+          const cy = row * CELL_H + CELL_H * 0.5;
+          const word = WORDS[i];
+
+          const fontSize = word.length > 8 ? 38 : word.length > 6 ? 44 : 52;
+          ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif`;
+
+          // Soft luminous outer halo for crisp legibility on black
+          ctx.shadowColor = 'rgba(235, 242, 255, 0.55)';
+          ctx.shadowBlur = 10;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+          ctx.fillText(word, cx, cy);
+
+          // Sharp inner pass
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(255, 255, 255, 1.0)';
+          ctx.fillText(word, cx, cy);
         }
 
-        // Форма чаши: центр чуть выступает вперёд, углы мягко загибаются
-        const arch = Math.cos(t * Math.PI * 0.42);
-        const wave = 0.045 * Math.sin(t * waveFreq + variant + phi);
-
-        const rBase = r0 * (0.86 + 0.14 * arch);
-        const rRim = r0 + len * (0.86 + 0.16 * arch) + wave * waveAmp * (t * t);
-        const r = rBase + (rRim - rBase) * v;
-
-        // Угол вдоль лепестка; к краям слегка сужается
-        const theta = coreOffsetX * 0.3 + phi + t * spread * (0.72 + 0.28 * Math.sin(v * Math.PI * 0.85));
-
-        const lx = coreOffsetX * (1 - v) + r * Math.cos(theta);
-        const ly = coreOffsetY * (1 - v) + r * Math.sin(theta);
-
-        const kind = (isRim || isSide) ? 'rim' : 'inner';
-        const imp = (isRim ? 0.85 : isSide ? 0.68 : 0.42) * brightness;
-        add(lx, ly, kind, imp, brightness);
-      }
-    };
-
-    // 2) Средние и внутренние лепестки (перекрывающиеся чаши)
-    const midRings = 3;
-    for (let ring = 0; ring < midRings; ring++) {
-      const u = ring / (midRings - 1); // 0 внутр, 1 наруж
-      const petalsInRing = 4 + ring;
-      const r0 = 0.14 + u * 0.26;
-      const len = 0.25 + u * 0.20;
-      const spread = 0.78 + u * 0.18;
-      const ringAngle = variant * 0.9 + ring * 0.62 + startAngle;
-
-      for (let p = 0; p < petalsInRing; p++) {
-        const phi = ringAngle + p * (Math.PI * 2 / petalsInRing) + (rng() - 0.5) * 0.14;
-        const density = (count * 0.075) * (0.85 + u * 0.3);
-        addPetal(phi, r0, len, spread, density, 1.0, 3.6, 1.0 - u * 0.12);
-      }
-    }
-
-    // 3) Внешние крупные лепестки с характерным силуэтом
-    const outerPetals = 6;
-    const outerBaseAngle = startAngle + variant * 1.1;
-    for (let p = 0; p < outerPetals; p++) {
-      let phi = outerBaseAngle + p * (Math.PI * 2 / outerPetals) + (rng() - 0.5) * 0.12;
-
-      // Для правой и левой розы делаем асимметричный наклон/раскрытие
-      let extraLen = 0.36;
-      if (outerDirection < 0 && Math.cos(phi) < -0.2) extraLen += 0.05;
-      if (outerDirection > 0 && Math.cos(phi) > 0.2) extraLen += 0.06;
-      if (isRight && p % 2 === 0) extraLen += 0.03;
-
-      // У правой розы верхние лепестки чуть более собранные (бутон)
-      const cupBoost = isRight && Math.sin(phi) < -0.2 ? 0.92 : 1.0;
-
-      const density = count * 0.075 * cupBoost;
-      addPetal(
-        phi,
-        0.34 * cupBoost,
-        extraLen * cupBoost,
-        1.02,
-        density,
-        1.35,
-        4.2,
-        0.96
-      );
-    }
-
-    // 4) Мягкое сияние вокруг лепестков (несколько ярких точек-бликов по силуэту)
-    const glowCount = Math.floor(count * 0.05);
-    for (let i = 0; i < glowCount; i++) {
-      const a = rng() * Math.PI * 2;
-      const r = 0.72 + rng() * 0.24;
-      add(r * Math.cos(a), r * Math.sin(a), 'rim', 0.55, 0.55);
-    }
-
-    return pts;
-  }
-
-  // Изогнутые листья/стебли под букетом
-  function generateLeaves() {
-    const rng = createRng(8282);
-    const pts = [];
-    const curves = [
-      { p0: [-0.46, 0.30], p1: [-0.74, 0.46], p2: [-0.86, 0.68], n: 55 },
-      { p0: [-0.04, 0.38], p1: [0.02, 0.68], p2: [-0.03, 0.94], n: 70 },
-      { p0: [0.48, 0.32], p1: [0.74, 0.48], p2: [0.84, 0.70], n: 55 },
-      { p0: [-0.26, 0.30], p1: [-0.32, 0.55], p2: [-0.20, 0.72], n: 40 },
-      { p0: [0.26, 0.32], p1: [0.32, 0.56], p2: [0.20, 0.74], n: 40 }
-    ];
-
-    for (const c of curves) {
-      for (let i = 0; i < c.n; i++) {
-        const u = rng();
-        const omt = 1 - u;
-        const bx = omt * omt * c.p0[0] + 2 * omt * u * c.p1[0] + u * u * c.p2[0];
-        const by = omt * omt * c.p0[1] + 2 * omt * u * c.p1[1] + u * u * c.p2[1];
-
-        const tx = 2 * omt * (c.p1[0] - c.p0[0]) + 2 * u * (c.p2[0] - c.p1[0]);
-        const ty = 2 * omt * (c.p1[1] - c.p0[1]) + 2 * u * (c.p2[1] - c.p1[1]);
-        const len = Math.hypot(tx, ty) || 1;
-        const nx = -ty / len;
-        const ny = tx / len;
-
-        const width = Math.sin(u * Math.PI) * 0.085 * (0.75 + 0.25 * Math.sin(u * 6));
-        const off = (rng() * 2 - 1) * width;
-
-        pts.push({
-          x: bx + nx * off,
-          y: by + ny * off,
-          token: TOKENS[Math.floor(rng() * TOKENS.length)],
-          fontSize: 10.5 + rng() * 2.8,
-          alpha: 0.30 + 0.25 * Math.sin(u * Math.PI),
-          kind: 'leaf',
-          warm: false,
-          pink: false,
-          delay: 0.65 + u * 0.55
-        });
-      }
-    }
-    return pts;
-  }
-
-  // Запекаем слой с мягким ореолом и чёткими буквами
-  function bakeLayer(points, centerX, centerY, baseScale, pad, dpr) {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const p of points) {
-      const sx = centerX + p.x * baseScale;
-      const sy = centerY + p.y * baseScale;
-      if (sx < minX) minX = sx;
-      if (sy < minY) minY = sy;
-      if (sx > maxX) maxX = sx;
-      if (sy > maxY) maxY = sy;
-    }
-
-    minX -= pad; minY -= pad;
-    maxX += pad; maxY += pad;
-
-    const cssW = Math.max(2, maxX - minX);
-    const cssH = Math.max(2, maxY - minY);
-    const off = document.createElement('canvas');
-    off.width = Math.ceil(cssW * dpr);
-    off.height = Math.ceil(cssH * dpr);
-
-    const c = off.getContext('2d');
-    c.scale(dpr, dpr);
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-
-    // Лёгкий лунный ореол под белыми лепестками
-    const cx = cssW * 0.5;
-    const cy = cssH * 0.5;
-    const rad = Math.max(cssW, cssH) * 0.46;
-    const glow = c.createRadialGradient(cx, cy, rad * 0.05, cx, cy, rad);
-    glow.addColorStop(0, 'rgba(225, 235, 255, 0.10)');
-    glow.addColorStop(0.55, 'rgba(200, 215, 245, 0.04)');
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    c.fillStyle = glow;
-    c.fillRect(0, 0, cssW, cssH);
-
-    // Сначала внутренние/листья, затем яркие контуры лепестков
-    const ordered = points.slice().sort((a, b) => {
-      const score = (p) => p.kind === 'leaf' ? 0 : p.kind === 'inner' ? 1 : p.kind === 'core' ? 2 : 3;
-      return score(a) - score(b);
-    });
-
-    for (const p of ordered) {
-      const sx = centerX + p.x * baseScale - minX;
-      const sy = centerY + p.y * baseScale - minY;
-
-      c.font = `400 ${p.fontSize.toFixed(1)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-
-      if (p.kind === 'leaf') {
-        c.fillStyle = `rgba(192, 218, 202, ${p.alpha.toFixed(3)})`;
-      } else if (p.pink) {
-        c.fillStyle = `rgba(255, 238, 246, ${p.alpha.toFixed(3)})`;
-      } else if (p.warm) {
-        c.fillStyle = `rgba(255, 251, 242, ${p.alpha.toFixed(3)})`;
-      } else {
-        c.fillStyle = `rgba(255, 255, 255, ${p.alpha.toFixed(3)})`;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.flipY = true;
+        texture.minFilter = THREE.LinearFilter;
+        texture.magFilter = THREE.LinearFilter;
+        texture.generateMipmaps = false;
+        texture.needsUpdate = true;
+        return texture;
       }
 
-      c.fillText(p.token, sx, sy);
-    }
+      const wordAtlas = createWordAtlas();
 
-    return {
-      canvas: off,
-      cssW,
-      cssH,
-      offsetX: minX,
-      offsetY: minY
-    };
-  }
-
-  let layers = [];
-  let sparks = [];
-
-  function buildScene() {
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth;
-    H = window.innerHeight;
-    canvas.width = Math.floor(W * DPR);
-    canvas.height = Math.floor(H * DPR);
-    canvas.style.width = W + 'px';
-    canvas.style.height = H + 'px';
-
-    // Крупнее на телефоне, чтобы букет занимал экран
-    const baseScale = Math.min(W * 0.49, H * 0.42);
-    const centerX = W * 0.5;
-    const centerY = H * 0.45;
-
-    // 1) Левая роза — наклон влево, 3/4 ракурс
-    const leftRose = generateRose({
-      cx: -0.56, cy: 0.06, radius: 0.385,
-      rotation: -0.44, squashX: 0.84, squashY: 1.02,
-      variant: 1, count: 310,
-      coreOffsetX: -0.05, coreOffsetY: -0.04,
-      outerDirection: -1, isRight: false
-    });
-
-    // 2) Центральная роза — самая крупная, пышная, анфас
-    const centerRose = generateRose({
-      cx: -0.02, cy: -0.11, radius: 0.49,
-      rotation: 0.03, squashX: 0.98, squashY: 0.99,
-      variant: 2, count: 420,
-      coreOffsetX: 0.0, coreOffsetY: -0.02,
-      outerDirection: 0, isRight: false
-    });
-
-    // 3) Правая роза — более высокий собранный бутон с наклоном вправо
-    const rightRose = generateRose({
-      cx: 0.54, cy: 0.10, radius: 0.365,
-      rotation: 0.48, squashX: 0.82, squashY: 1.06,
-      variant: 3, count: 310,
-      coreOffsetX: 0.05, coreOffsetY: -0.05,
-      outerDirection: 1, isRight: true
-    });
-
-    const leafPts = generateLeaves();
-    const pad = 30;
-
-    layers = [
-      {
-        baked: bakeLayer(leafPts, centerX, centerY, baseScale, pad, DPR),
-        delay: 0.55, swayX: 3.5, swayY: 2.5, swaySpeed: 0.42, breath: 0.008, phase: 0.5
-      },
-      {
-        baked: bakeLayer(leftRose, centerX, centerY, baseScale, pad, DPR),
-        delay: 0.10, swayX: 5.0, swayY: 3.6, swaySpeed: 0.56, breath: 0.012, phase: 1.4
-      },
-      {
-        baked: bakeLayer(rightRose, centerX, centerY, baseScale, pad, DPR),
-        delay: 0.32, swayX: 4.8, swayY: 3.4, swaySpeed: 0.52, breath: 0.012, phase: 3.1
-      },
-      {
-        baked: bakeLayer(centerRose, centerX, centerY, baseScale, pad, DPR),
-        delay: 0.22, swayX: 4.2, swayY: 3.0, swaySpeed: 0.46, breath: 0.010, phase: 2.0
+      // ============================================================
+      // 3. DETERMINISTIC PSEUDO-RANDOM (CLEAN SCULPTED VARIATION)
+      // ============================================================
+      let seed = 20261231;
+      function rand() {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
       }
-    ];
 
-    // Немного живых ярких искр поверх
-    sparks = [];
-    const rng = createRng(7777);
-    for (let i = 0; i < 26; i++) {
-      const a = rng() * Math.PI * 2;
-      const d = Math.pow(rng(), 0.75) * 0.82;
-      sparks.push({
-        nx: Math.cos(a) * d * 0.9,
-        ny: Math.sin(a) * d * 0.65 - 0.06,
-        token: TOKENS[Math.floor(rng() * TOKENS.length)],
-        size: 11 + rng() * 3.5,
-        phase: rng() * Math.PI * 2,
-        speed: 0.9 + rng() * 1.4,
-        alpha: 0.45 + rng() * 0.35
+      // ============================================================
+      // 4. PARAMETRIC LAYERED ROSE BLOOM GENERATOR (NO STEMS/THORNS)
+      // ============================================================
+      const TOTAL_PARTICLES = 16200;
+      const positions = new Float32Array(TOTAL_PARTICLES * 3);
+      const wordIndices = new Float32Array(TOTAL_PARTICLES);
+      const sizes = new Float32Array(TOTAL_PARTICLES);
+      const alphas = new Float32Array(TOTAL_PARTICLES);
+      const phases = new Float32Array(TOTAL_PARTICLES);
+      const shades = new Float32Array(TOTAL_PARTICLES);
+
+      let ptr = 0;
+
+      // Helper to add one particle transformed into a rose's local space -> bouquet world space
+      const tmpVec = new THREE.Vector3();
+      const tmpQuat = new THREE.Quaternion();
+      const tmpEuler = new THREE.Euler();
+
+      function pushParticle(lx, ly, lz, rosePos, roseEuler, scale, sizeVal, alphaVal, shadeVal) {
+        if (ptr >= TOTAL_PARTICLES) return;
+        tmpVec.set(lx * scale, ly * scale, lz * scale);
+        tmpEuler.set(roseEuler[0], roseEuler[1], roseEuler[2], 'YXZ');
+        tmpQuat.setFromEuler(tmpEuler);
+        tmpVec.applyQuaternion(tmpQuat);
+
+        const i3 = ptr * 3;
+        positions[i3]     = tmpVec.x + rosePos[0];
+        positions[i3 + 1] = tmpVec.y + rosePos[1];
+        positions[i3 + 2] = tmpVec.z + rosePos[2];
+
+        wordIndices[ptr] = Math.floor(rand() * WORDS.length);
+        sizes[ptr] = sizeVal;
+        alphas[ptr] = alphaVal;
+        phases[ptr] = rand() * Math.PI * 2;
+        shades[ptr] = shadeVal;
+        ptr++;
+      }
+
+      /**
+       * Builds one true 3D layered rose bloom from parametric curved petal sheets:
+       * - Inner core: tight rolled spiral bud
+       * - Middle layers: 3–4 concentric overlapping cupped bowl-like petals
+       * - Outer layers: broad curved petals with gently rolled-back top rims
+       */
+      function buildRose(rosePos, roseEuler, roseScale, budget, brightnessBoost) {
+        const layers = [
+          // Inner tightly rolled spiral bud
+          { count: 4,  rBase: 0.14, rTop: 0.25, h: 0.56, width: 1.55, cup: 0.14, curl: 0.04, tilt: 0.06, share: 0.09, yOff: 0.06, alphaBase: 0.42 },
+          // Inner-mid cupped ring
+          { count: 5,  rBase: 0.26, rTop: 0.48, h: 0.66, width: 1.38, cup: 0.22, curl: 0.09, tilt: 0.18, share: 0.14, yOff: 0.02, alphaBase: 0.48 },
+          // Mid layer 1
+          { count: 6,  rBase: 0.40, rTop: 0.72, h: 0.74, width: 1.24, cup: 0.27, curl: 0.15, tilt: 0.34, share: 0.18, yOff: -0.04, alphaBase: 0.52 },
+          // Mid layer 2
+          { count: 7,  rBase: 0.56, rTop: 0.96, h: 0.78, width: 1.12, cup: 0.30, curl: 0.22, tilt: 0.52, share: 0.21, yOff: -0.10, alphaBase: 0.56 },
+          // Outer broad petals with rolled-back top rims
+          { count: 8,  rBase: 0.72, rTop: 1.20, h: 0.76, width: 1.02, cup: 0.28, curl: 0.30, tilt: 0.72, share: 0.20, yOff: -0.17, alphaBase: 0.58 },
+          // Outermost sculptural framing petals
+          { count: 9,  rBase: 0.88, rTop: 1.40, h: 0.70, width: 0.92, cup: 0.22, curl: 0.34, tilt: 0.92, share: 0.18, yOff: -0.24, alphaBase: 0.52 }
+        ];
+
+        const goldenAngle = 2.399963229728653;
+
+        for (let l = 0; l < layers.length; l++) {
+          const cfg = layers[l];
+          const layerParticles = Math.floor(budget * cfg.share);
+          const perPetal = Math.floor(layerParticles / cfg.count);
+          const layerPhase = l * goldenAngle * 0.65 + (rand() - 0.5) * 0.2;
+
+          for (let p = 0; p < cfg.count; p++) {
+            // Golden-ratio spiral staggering so petals overlap naturally like a real rose
+            const baseAngle = layerPhase + (p / cfg.count) * Math.PI * 2 + (rand() - 0.5) * 0.08;
+            const petalH = cfg.h * (0.94 + rand() * 0.12);
+            const petalW = cfg.width * (0.94 + rand() * 0.12);
+            const petalCurl = cfg.curl * (0.9 + rand() * 0.22);
+            const petalTilt = cfg.tilt + (rand() - 0.5) * 0.05;
+            const petalRBase = cfg.rBase + (rand() - 0.5) * 0.03;
+
+            for (let k = 0; k < perPetal; k++) {
+              // u in [-1, 1] across petal width, v in [0, 1] from base to top rim
+              let u, v;
+              const mode = rand();
+
+              // Concentrate particles along petal top rim and side creases for crisp layered contours
+              if (mode < 0.30) {
+                // Top rolled rim contour
+                u = (rand() * 2 - 1);
+                v = 0.88 + rand() * 0.12;
+              } else if (mode < 0.48) {
+                // Side edge creases
+                u = (rand() < 0.5 ? -1 : 1) * (0.82 + rand() * 0.18);
+                v = 0.18 + Math.pow(rand(), 0.72) * 0.82;
+              } else {
+                // Smooth cupped petal body
+                u = (rand() * 2 - 1);
+                v = Math.pow(rand(), 0.68);
+              }
+
+              // Natural rounded petal silhouette (narrower at base, broad near upper third, softly pointed/curved top)
+              const widthProfile = Math.sin(Math.pow(v, 0.72) * Math.PI * 0.88) * 0.92 + 0.14;
+              const angularSpan = u * petalW * 0.5 * widthProfile;
+
+              // Cupped bowl curvature + slight central dip along top rim (heart-shaped rose petal notch)
+              const cupDepth = (1.0 - u * u) * cfg.cup * Math.sin(v * Math.PI * 0.92);
+              const rimWave = Math.sin(u * Math.PI * 2.0) * 0.018 * v;
+              const centerDip = Math.cos(u * Math.PI * 0.5) * 0.025 * Math.pow(v, 3.0);
+
+              // Radial expansion outward with height + rolled-back lip at top edge
+              const flare = Math.pow(v, 1.35) * (cfg.rTop - cfg.rBase);
+              const lipRoll = Math.pow(Math.max(0, v - 0.62) / 0.38, 2.2) * petalCurl * (0.55 + 0.45 * (1.0 - u * u));
+
+              const r = petalRBase + flare + cupDepth + lipRoll + (rand() - 0.5) * 0.016;
+              const theta = baseAngle + angularSpan;
+
+              // Vertical curve tilted slightly outward as layers open
+              const archY = Math.sin(v * Math.PI * 0.58) * petalH - Math.pow(v, 2.4) * petalTilt * 0.28;
+              const y = cfg.yOff + archY - lipRoll * 0.26 + rimWave - centerDip + (rand() - 0.5) * 0.016;
+
+              const lx = Math.cos(theta) * r;
+              const lz = Math.sin(theta) * r;
+
+              // Emphasize rim readability and subtle dark separation in inner lower creases
+              const isRim = v > 0.84;
+              const isEdge = Math.abs(u) > 0.80;
+              const depthShade = 0.72 + 0.28 * v;
+              const rimBoost = isRim ? 1.28 : isEdge ? 1.12 : 0.90;
+
+              const alpha = Math.min(
+                0.76,
+                Math.max(0.28, (cfg.alphaBase * depthShade * rimBoost + (rand() - 0.5) * 0.08) * brightnessBoost)
+              );
+
+              const size = (isRim ? 0.145 : isEdge ? 0.132 : 0.122) + rand() * 0.055;
+              const shade = Math.min(1.0, 0.78 + 0.22 * v + (isRim ? 0.08 : 0.0));
+
+              pushParticle(lx, y, lz, rosePos, roseEuler, roseScale, size, alpha, shade);
+            }
+          }
+        }
+      }
+
+      // Tightly clustered cohesive bouquet of THREE white roses:
+      // Center rose slightly higher & forward; left & right roses tucked closely flanking/behind
+      // so petals naturally overlap into one unified floral silhouette.
+      buildRose([ 0.00,  0.46,  0.52], [0.56,  0.18,  0.00], 1.00, 5800, 1.06); // Central lead rose
+      buildRose([-1.14, -0.34, -0.18], [0.64, -0.46,  0.22], 0.93, 5200, 0.96); // Left tucked rose
+      buildRose([ 1.14, -0.30, -0.22], [0.62,  0.50, -0.24], 0.92, 5200, 0.95); // Right tucked rose
+
+      // Compute bouquet bounding sphere for auto-fit framing
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('aWordIndex', new THREE.BufferAttribute(wordIndices, 1));
+      geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+      geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+      geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+      geometry.setAttribute('aShade', new THREE.BufferAttribute(shades, 1));
+      geometry.computeBoundingSphere();
+
+      // ============================================================
+      // 5. CUSTOM SHADER MATERIAL (CRISP WORD ATLAS + SOFT ALPHA)
+      // ============================================================
+      const uniforms = {
+        uTime: { value: 0 },
+        uTexture: { value: wordAtlas },
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uScaleFactor: { value: 1.0 },
+        uAtlasCols: { value: ATLAS_COLS },
+        uAtlasRows: { value: ATLAS_ROWS }
+      };
+
+      const material = new THREE.ShaderMaterial({
+        uniforms,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+        vertexShader: `
+          uniform float uTime;
+          uniform float uPixelRatio;
+          uniform float uScaleFactor;
+
+          attribute float aWordIndex;
+          attribute float aSize;
+          attribute float aAlpha;
+          attribute float aPhase;
+          attribute float aShade;
+
+          varying float vWordIndex;
+          varying float vAlpha;
+          varying float vShade;
+
+          void main() {
+            vWordIndex = aWordIndex;
+            vShade = aShade;
+
+            // Gentle organic breathing motion
+            vec3 pos = position;
+            float breath = sin(uTime * 0.65 + aPhase * 0.35) * 0.018;
+            pos += normalize(pos + vec3(0.0, 0.001, 0.0)) * breath;
+
+            vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+            float dist = max(1.5, -mvPosition.z);
+
+            // Subtle shimmer in opacity + gentle depth falloff to keep layered petals distinct
+            float shimmer = 0.90 + 0.10 * sin(uTime * 1.15 + aPhase);
+            float depthFade = smoothstep(14.0, 4.0, dist);
+            vAlpha = aAlpha * shimmer * (0.48 + 0.52 * depthFade);
+
+            gl_Position = projectionMatrix * mvPosition;
+            gl_PointSize = aSize * uScaleFactor * uPixelRatio * (340.0 / dist);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D uTexture;
+          uniform float uAtlasCols;
+          uniform float uAtlasRows;
+
+          varying float vWordIndex;
+          varying float vAlpha;
+          varying float vShade;
+
+          void main() {
+            // Map point sprite to its assigned Russian word cell in the 4x4 atlas
+            float idx = floor(vWordIndex + 0.5);
+            float col = mod(idx, uAtlasCols);
+            float row = floor(idx / uAtlasCols);
+
+            // Aspect-correct rectangular word sprites (2:1 cell ratio) inside square gl_PointCoord
+            vec2 uv = gl_PointCoord;
+            uv.y = (uv.y - 0.5) * 2.0 + 0.5;
+            if (uv.y < 0.0 || uv.y > 1.0) discard;
+
+            vec2 atlasUV = vec2(
+              (col + uv.x) / uAtlasCols,
+              (uAtlasRows - 1.0 - row + (1.0 - uv.y)) / uAtlasRows
+            );
+
+            vec4 tex = texture2D(uTexture, atlasUV);
+            if (tex.a < 0.05) discard;
+
+            // Luminous pure/cool-white petals against pure black background
+            vec3 tint = mix(vec3(0.84, 0.88, 0.95), vec3(1.0, 1.0, 1.0), vShade);
+            gl_FragColor = vec4(tint * tex.rgb, tex.a * vAlpha);
+          }
+        `
       });
-    }
-  }
 
-  function render(now) {
-    const t = (now - startTime) / 1000;
+      const bouquet = new THREE.Points(geometry, material);
+      scene.add(bouquet);
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // ============================================================
+      // 6. AUTO-FIT CAMERA FOR MOBILE PORTRAIT & DESKTOP (~65–75%)
+      // ============================================================
+      const sphereRadius = geometry.boundingSphere.radius;
+      const centerY = geometry.boundingSphere.center.y;
 
-    ctx.save();
-    ctx.scale(DPR, DPR);
+      function fitCamera() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const aspect = w / h;
 
-    const bouquetSwayX = Math.sin(t * 0.42) * 3.8;
-    const bouquetSwayY = Math.cos(t * 0.35) * 2.6;
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
 
-    ctx.globalCompositeOperation = 'lighter';
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h);
+        uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, 2);
 
-    // Отрисовка 4 запечённых слоёв
-    for (let i = 0; i < layers.length; i++) {
-      const l = layers[i];
-      const fade = smoothstep(l.delay, l.delay + 1.4, t);
-      if (fade <= 0.004) continue;
+        const vFov = THREE.MathUtils.degToRad(camera.fov);
+        const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 
-      const breath = 1 + Math.sin(t * 0.85 + l.phase) * l.breath;
-      const dx = Math.sin(t * l.swaySpeed + l.phase) * l.swayX + bouquetSwayX;
-      const dy = Math.cos(t * l.swaySpeed * 0.85 + l.phase) * l.swayY + bouquetSwayY;
+        // Target ~68% viewport coverage on the tighter dimension
+        const targetFill = aspect < 0.8 ? 0.72 : 0.68;
+        const distV = sphereRadius / (Math.sin(vFov / 2) * targetFill);
+        const distH = sphereRadius / (Math.sin(hFov / 2) * targetFill);
+        const dist = Math.max(distV, distH);
 
-      const b = l.baked;
-      const pivotX = b.offsetX + b.cssW * 0.5 + dx;
-      const pivotY = b.offsetY + b.cssH * 0.5 + dy;
+        camera.position.set(0, centerY + 0.15, dist * 0.98);
+        camera.lookAt(0, centerY - 0.08, 0);
 
-      ctx.save();
-      ctx.globalAlpha = fade;
-      ctx.translate(pivotX, pivotY);
-      ctx.scale(breath, breath);
-      ctx.drawImage(b.canvas, -b.cssW * 0.5, -b.cssH * 0.5, b.cssW, b.cssH);
-      ctx.restore();
-    }
-
-    // Живые мерцающие искры
-    const baseScale = Math.min(W * 0.49, H * 0.42);
-    const centerX = W * 0.5;
-    const centerY = H * 0.45;
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    const globalFade = smoothstep(0.4, 2.0, t);
-    if (globalFade > 0.01) {
-      for (let i = 0; i < sparks.length; i++) {
-        const s = sparks[i];
-        const flicker = 0.55 + 0.45 * Math.sin(t * s.speed + s.phase);
-        const a = s.alpha * globalFade * flicker;
-        const x = centerX + s.nx * baseScale + bouquetSwayX + Math.sin(t * 0.7 + s.phase) * 4;
-        const y = centerY + s.ny * baseScale + bouquetSwayY + Math.cos(t * 0.6 + s.phase) * 4;
-
-        ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
-        ctx.font = `400 ${s.size.toFixed(1)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-        ctx.fillText(s.token, x, y);
+        uniforms.uScaleFactor.value = aspect < 0.75 ? 0.86 : 1.0;
       }
-    }
 
-    ctx.restore();
-    requestAnimationFrame(render);
-  }
+      fitCamera();
+      window.addEventListener('resize', fitCamera, { passive: true });
 
-  buildScene();
-  requestAnimationFrame(render);
+      // ============================================================
+      // 7. SMOOTH MOUSE / TOUCH PARALLAX & GENTLE ROTATION
+      // ============================================================
+      let targetRX = 0.0;
+      let targetRY = 0.0;
+      let curRX = 0.0;
+      let curRY = 0.0;
 
-  let resizeTimer = null;
-  window.addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      buildScene();
-      startTime = performance.now();
-    }, 120);
-  });
-})();
-</script>
+      function updatePointer(clientX, clientY) {
+        const nx = (clientX / window.innerWidth) * 2 - 1;
+        const ny = (clientY / window.innerHeight) * 2 - 1;
+        targetRY = nx * 0.42;
+        targetRX = ny * 0.28;
+      }
+
+      window.addEventListener('mousemove', function (e) {
+        updatePointer(e.clientX, e.clientY);
+      }, { passive: true });
+
+      window.addEventListener('touchmove', function (e) {
+        if (e.touches && e.touches.length > 0) {
+          updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      window.addEventListener('mouseleave', function () {
+        targetRX = 0;
+        targetRY = 0;
+      }, { passive: true });
+
+      // ============================================================
+      // 8. ZERO-ALLOCATION 60 FPS ANIMATION LOOP
+      // ============================================================
+      const startTime = performance.now();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+
+        const t = (now - startTime) * 0.001;
+        uniforms.uTime.value = t;
+
+        // Smooth damping toward pointer parallax
+        curRX += (targetRX - curRX) * 0.045;
+        curRY += (targetRY - curRY) * 0.045;
+
+        // Gentle sway + slow showcase rotation so layered 3D petals are clearly visible
+        bouquet.rotation.y = curRY + Math.sin(t * 0.24) * 0.28;
+        bouquet.rotation.x = curRX + Math.sin(t * 0.19) * 0.09 + 0.08;
+        bouquet.rotation.z = Math.sin(t * 0.15) * 0.03;
+
+        renderer.render(scene, camera);
+      }
+
+      requestAnimationFrame(animate);
+    })();
+  </script>
 </body>
 </html>
+
