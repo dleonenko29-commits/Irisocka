@@ -9,7 +9,7 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: #020203;
+      background: #000;
       overflow: hidden;
       touch-action: none;
     }
@@ -31,27 +31,20 @@
   let W = 0, H = 0, DPR = 1;
   let startTime = performance.now();
 
-  // Дуэт спрайтов: жемчужно-белый и тёплый слоново-серебристый
   const TOKENS = [
-    "л", "е", "п", "е", "с", "т", "о", "к", "б", "е", "л", "ы", "й",
-    "р", "о", "з", "а", "т", "ы", "с", "в", "е", "т", "н", "е", "ж",
-    "н", "о", "с", "т", "ь", "ц", "в", "е", "т", "и", "с", "и", "я",
-    "й", "м", "е", "ч", "т", "а", "д", "а", "р", "ю", "бел", "роз",
-    "свет", "неж", "дар", "ты", "чист", "утро", "роса", "лепесток"
+    "л","е","п","е","с","т","о","к","б","е","л","ы","й",
+    "р","о","з","а","т","ы","с","в","е","т","н","е","ж",
+    "н","о","с","т","ь","ц","в","е","т","и","с","и","я",
+    "й","м","е","ч","т","а","д","а","р","ю","чист","утро",
+    "роса","свет","бел","неж","любовь","весна","рассвет",
+    "шепот","тихо","нежно","близко","сердце","дар","светл"
   ];
-
-  const SPRITES_PEARL = [];
-  const SPRITES_IVORY = [];
-  const SPRITES_LEAF = [];
-
-  let particles = [];
 
   function smoothstep(edge0, edge1, x) {
     const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
     return t * t * (3 - 2 * t);
   }
 
-  // Детерминированный генератор для стабильной формы без «дрожания» при ресайзе
   function createRng(seed) {
     let s = seed % 2147483647;
     if (s <= 0) s += 2147483646;
@@ -61,53 +54,292 @@
     };
   }
 
-  // Предрендер маленького полупрозрачного светящегося текста в спрайт
-  function makeTextSprite(text, colorCore, colorGlow, scale = 2.5) {
-    const off = document.createElement('canvas');
-    const fontSize = 15;
-    const pad = 14;
-    const tmpCtx = off.getContext('2d');
-    tmpCtx.font = `300 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-    const metrics = tmpCtx.measureText(text);
-    const w = Math.ceil(metrics.width + pad * 2);
-    const h = Math.ceil(fontSize * 1.6 + pad * 2);
+  // Генерация одной розы с чёткими чашевидными лепестками
+  function generateRose(opts) {
+    const {
+      cx, cy, radius, rotation, squashX, squashY,
+      variant, count, coreOffsetX = 0, coreOffsetY = 0,
+      outerDirection = 0, isRight = false
+    } = opts;
 
-    off.width = Math.ceil(w * scale);
-    off.height = Math.ceil(h * scale);
+    const rng = createRng(3000 + variant * 911);
+    const cosR = Math.cos(rotation);
+    const sinR = Math.sin(rotation);
+    const pts = [];
+
+    const add = (lx, ly, kind, importance, alphaMul = 1) => {
+      // Наклон/сжатие
+      const sx = lx * squashX;
+      const sy = ly * squashY;
+      // Поворот
+      const rx = sx * cosR - sy * sinR;
+      const ry = sx * sinR + sy * cosR;
+
+      let baseAlpha, fontSize;
+      if (kind === 'rim') {
+        // Яркий контур лепестка
+        baseAlpha = (0.72 + 0.26 * importance) * alphaMul;
+        fontSize = 13.5 + rng() * 4.2;
+      } else if (kind === 'core') {
+        baseAlpha = (0.68 + 0.28 * importance) * alphaMul;
+        fontSize = 12.5 + rng() * 3.5;
+      } else if (kind === 'leaf') {
+        baseAlpha = (0.38 + 0.28 * importance) * alphaMul;
+        fontSize = 11.0 + rng() * 3.0;
+      } else {
+        // Внутренняя часть лепестка — мягче
+        baseAlpha = (0.34 + 0.36 * importance) * alphaMul;
+        fontSize = 11.5 + rng() * 3.6;
+      }
+
+      pts.push({
+        x: cx + rx * radius,
+        y: cy + ry * radius,
+        token: TOKENS[Math.floor(rng() * TOKENS.length)],
+        fontSize,
+        alpha: Math.min(0.98, baseAlpha),
+        kind,
+        warm: kind !== 'leaf' && rng() < 0.22,
+        pink: kind !== 'leaf' && rng() < 0.06,
+        delay: 0.12 + rng() * 0.55
+      });
+    };
+
+    // 1) Спиральная сердцевина бутона (узнаваемый завиток розы)
+    const coreCount = Math.floor(count * 0.20);
+    const spiralTurns = 3.6 + variant * 0.35;
+    const startAngle = variant * 1.3 + outerDirection * 1.8;
+
+    for (let i = 0; i < coreCount; i++) {
+      const u = Math.pow(rng(), 0.85);
+      const theta = startAngle + u * spiralTurns * Math.PI * 2;
+      const r = (0.025 + 0.21 * Math.pow(u, 0.85)) *
+                (1 + 0.08 * Math.sin(theta * 2.5 + variant));
+      const rr = r + (rng() - 0.5) * 0.015;
+      const a = theta + (rng() - 0.5) * 0.06;
+
+      const lx = coreOffsetX + rr * Math.cos(a);
+      const ly = coreOffsetY + rr * Math.sin(a);
+      add(lx, ly, u > 0.35 ? 'core' : 'rim', 0.75 + 0.25 * (1 - u * 0.4));
+    }
+
+    // Вспомогательная функция для одного чашевидного лепестка
+    const addPetal = (phi, r0, len, spread, density, waveAmp, waveFreq, brightness, layerDelay) => {
+      const total = Math.max(8, Math.floor(density));
+      for (let i = 0; i < total; i++) {
+        const isRim = rng() < 0.44;
+        const isSide = rng() < 0.22;
+
+        let t, v;
+        if (isRim) {
+          // Верхний округлый край лепестка
+          t = (rng() * 2 - 1) * 0.96;
+          v = 0.80 + rng() * 0.20;
+        } else if (isSide) {
+          // Боковые сгибы лепестка
+          t = (rng() < 0.5 ? -1 : 1) * (0.78 + rng() * 0.20);
+          v = rng() * 0.92;
+        } else {
+          // Мягкая внутренняя поверхность
+          t = (rng() * 2 - 1) * 0.88;
+          v = 0.08 + rng() * 0.68;
+        }
+
+        // Форма чаши: центр чуть выступает вперёд, углы мягко загибаются
+        const arch = Math.cos(t * Math.PI * 0.42);
+        const wave = 0.045 * Math.sin(t * waveFreq + variant + phi);
+
+        const rBase = r0 * (0.86 + 0.14 * arch);
+        const rRim = r0 + len * (0.86 + 0.16 * arch) + wave * waveAmp * (t * t);
+        const r = rBase + (rRim - rBase) * v;
+
+        // Угол вдоль лепестка; к краям слегка сужается
+        const theta = coreOffsetX * 0.3 + phi + t * spread * (0.72 + 0.28 * Math.sin(v * Math.PI * 0.85));
+
+        const lx = coreOffsetX * (1 - v) + r * Math.cos(theta);
+        const ly = coreOffsetY * (1 - v) + r * Math.sin(theta);
+
+        const kind = (isRim || isSide) ? 'rim' : 'inner';
+        const imp = (isRim ? 0.85 : isSide ? 0.68 : 0.42) * brightness;
+        add(lx, ly, kind, imp, brightness);
+      }
+    };
+
+    // 2) Средние и внутренние лепестки (перекрывающиеся чаши)
+    const midRings = 3;
+    for (let ring = 0; ring < midRings; ring++) {
+      const u = ring / (midRings - 1); // 0 внутр, 1 наруж
+      const petalsInRing = 4 + ring;
+      const r0 = 0.14 + u * 0.26;
+      const len = 0.25 + u * 0.20;
+      const spread = 0.78 + u * 0.18;
+      const ringAngle = variant * 0.9 + ring * 0.62 + startAngle;
+
+      for (let p = 0; p < petalsInRing; p++) {
+        const phi = ringAngle + p * (Math.PI * 2 / petalsInRing) + (rng() - 0.5) * 0.14;
+        const density = (count * 0.075) * (0.85 + u * 0.3);
+        addPetal(phi, r0, len, spread, density, 1.0, 3.6, 1.0 - u * 0.12);
+      }
+    }
+
+    // 3) Внешние крупные лепестки с характерным силуэтом
+    const outerPetals = 6;
+    const outerBaseAngle = startAngle + variant * 1.1;
+    for (let p = 0; p < outerPetals; p++) {
+      let phi = outerBaseAngle + p * (Math.PI * 2 / outerPetals) + (rng() - 0.5) * 0.12;
+
+      // Для правой и левой розы делаем асимметричный наклон/раскрытие
+      let extraLen = 0.36;
+      if (outerDirection < 0 && Math.cos(phi) < -0.2) extraLen += 0.05;
+      if (outerDirection > 0 && Math.cos(phi) > 0.2) extraLen += 0.06;
+      if (isRight && p % 2 === 0) extraLen += 0.03;
+
+      // У правой розы верхние лепестки чуть более собранные (бутон)
+      const cupBoost = isRight && Math.sin(phi) < -0.2 ? 0.92 : 1.0;
+
+      const density = count * 0.075 * cupBoost;
+      addPetal(
+        phi,
+        0.34 * cupBoost,
+        extraLen * cupBoost,
+        1.02,
+        density,
+        1.35,
+        4.2,
+        0.96
+      );
+    }
+
+    // 4) Мягкое сияние вокруг лепестков (несколько ярких точек-бликов по силуэту)
+    const glowCount = Math.floor(count * 0.05);
+    for (let i = 0; i < glowCount; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = 0.72 + rng() * 0.24;
+      add(r * Math.cos(a), r * Math.sin(a), 'rim', 0.55, 0.55);
+    }
+
+    return pts;
+  }
+
+  // Изогнутые листья/стебли под букетом
+  function generateLeaves() {
+    const rng = createRng(8282);
+    const pts = [];
+    const curves = [
+      { p0: [-0.46, 0.30], p1: [-0.74, 0.46], p2: [-0.86, 0.68], n: 55 },
+      { p0: [-0.04, 0.38], p1: [0.02, 0.68], p2: [-0.03, 0.94], n: 70 },
+      { p0: [0.48, 0.32], p1: [0.74, 0.48], p2: [0.84, 0.70], n: 55 },
+      { p0: [-0.26, 0.30], p1: [-0.32, 0.55], p2: [-0.20, 0.72], n: 40 },
+      { p0: [0.26, 0.32], p1: [0.32, 0.56], p2: [0.20, 0.74], n: 40 }
+    ];
+
+    for (const c of curves) {
+      for (let i = 0; i < c.n; i++) {
+        const u = rng();
+        const omt = 1 - u;
+        const bx = omt * omt * c.p0[0] + 2 * omt * u * c.p1[0] + u * u * c.p2[0];
+        const by = omt * omt * c.p0[1] + 2 * omt * u * c.p1[1] + u * u * c.p2[1];
+
+        const tx = 2 * omt * (c.p1[0] - c.p0[0]) + 2 * u * (c.p2[0] - c.p1[0]);
+        const ty = 2 * omt * (c.p1[1] - c.p0[1]) + 2 * u * (c.p2[1] - c.p1[1]);
+        const len = Math.hypot(tx, ty) || 1;
+        const nx = -ty / len;
+        const ny = tx / len;
+
+        const width = Math.sin(u * Math.PI) * 0.085 * (0.75 + 0.25 * Math.sin(u * 6));
+        const off = (rng() * 2 - 1) * width;
+
+        pts.push({
+          x: bx + nx * off,
+          y: by + ny * off,
+          token: TOKENS[Math.floor(rng() * TOKENS.length)],
+          fontSize: 10.5 + rng() * 2.8,
+          alpha: 0.30 + 0.25 * Math.sin(u * Math.PI),
+          kind: 'leaf',
+          warm: false,
+          pink: false,
+          delay: 0.65 + u * 0.55
+        });
+      }
+    }
+    return pts;
+  }
+
+  // Запекаем слой с мягким ореолом и чёткими буквами
+  function bakeLayer(points, centerX, centerY, baseScale, pad, dpr) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of points) {
+      const sx = centerX + p.x * baseScale;
+      const sy = centerY + p.y * baseScale;
+      if (sx < minX) minX = sx;
+      if (sy < minY) minY = sy;
+      if (sx > maxX) maxX = sx;
+      if (sy > maxY) maxY = sy;
+    }
+
+    minX -= pad; minY -= pad;
+    maxX += pad; maxY += pad;
+
+    const cssW = Math.max(2, maxX - minX);
+    const cssH = Math.max(2, maxY - minY);
+    const off = document.createElement('canvas');
+    off.width = Math.ceil(cssW * dpr);
+    off.height = Math.ceil(cssH * dpr);
 
     const c = off.getContext('2d');
-    c.scale(scale, scale);
-    c.font = `300 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    c.scale(dpr, dpr);
     c.textAlign = 'center';
     c.textBaseline = 'middle';
 
-    // Мягкое гало
-    const grad = c.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w * 0.55);
-    grad.addColorStop(0, colorGlow);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = grad;
-    c.fillRect(0, 0, w, h);
+    // Лёгкий лунный ореол под белыми лепестками
+    const cx = cssW * 0.5;
+    const cy = cssH * 0.5;
+    const rad = Math.max(cssW, cssH) * 0.46;
+    const glow = c.createRadialGradient(cx, cy, rad * 0.05, cx, cy, rad);
+    glow.addColorStop(0, 'rgba(225, 235, 255, 0.10)');
+    glow.addColorStop(0.55, 'rgba(200, 215, 245, 0.04)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    c.fillStyle = glow;
+    c.fillRect(0, 0, cssW, cssH);
 
-    // Сам символ
-    c.fillStyle = colorCore;
-    c.fillText(text, w / 2, h / 2);
+    // Сначала внутренние/листья, затем яркие контуры лепестков
+    const ordered = points.slice().sort((a, b) => {
+      const score = (p) => p.kind === 'leaf' ? 0 : p.kind === 'inner' ? 1 : p.kind === 'core' ? 2 : 3;
+      return score(a) - score(b);
+    });
 
-    return { canvas: off, w, h };
-  }
+    for (const p of ordered) {
+      const sx = centerX + p.x * baseScale - minX;
+      const sy = centerY + p.y * baseScale - minY;
 
-  function buildSprites() {
-    SPRITES_PEARL.length = 0;
-    SPRITES_IVORY.length = 0;
-    SPRITES_LEAF.length = 0;
+      c.font = `400 ${p.fontSize.toFixed(1)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
 
-    for (const t of TOKENS) {
-      SPRITES_PEARL.push(makeTextSprite(t, 'rgba(255,255,255,0.92)', 'rgba(230,240,255,0.22)'));
-      SPRITES_IVORY.push(makeTextSprite(t, 'rgba(250,246,238,0.88)', 'rgba(255,245,225,0.18)'));
-      SPRITES_LEAF.push(makeTextSprite(t, 'rgba(205,222,210,0.75)', 'rgba(160,190,170,0.14)'));
+      if (p.kind === 'leaf') {
+        c.fillStyle = `rgba(192, 218, 202, ${p.alpha.toFixed(3)})`;
+      } else if (p.pink) {
+        c.fillStyle = `rgba(255, 238, 246, ${p.alpha.toFixed(3)})`;
+      } else if (p.warm) {
+        c.fillStyle = `rgba(255, 251, 242, ${p.alpha.toFixed(3)})`;
+      } else {
+        c.fillStyle = `rgba(255, 255, 255, ${p.alpha.toFixed(3)})`;
+      }
+
+      c.fillText(p.token, sx, sy);
     }
+
+    return {
+      canvas: off,
+      cssW,
+      cssH,
+      offsetX: minX,
+      offsetY: minY
+    };
   }
 
-  function resize() {
+  let layers = [];
+  let sparks = [];
+
+  function buildScene() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth;
     H = window.innerHeight;
@@ -115,336 +347,153 @@
     canvas.height = Math.floor(H * DPR);
     canvas.style.width = W + 'px';
     canvas.style.height = H + 'px';
-  }
 
-  // Генерация одной органичной розы (без прямых граней)
-  function addRose(out, opts) {
-    const {
-      cx, cy, radius, rotation, squashX, squashY,
-      variant, count, roseId, isLeft, isRight
-    } = opts;
+    // Крупнее на телефоне, чтобы букет занимал экран
+    const baseScale = Math.min(W * 0.49, H * 0.42);
+    const centerX = W * 0.5;
+    const centerY = H * 0.45;
 
-    const rng = createRng(1000 + variant * 777);
-    const rotCos = Math.cos(rotation);
-    const rotSin = Math.sin(rotation);
+    // 1) Левая роза — наклон влево, 3/4 ракурс
+    const leftRose = generateRose({
+      cx: -0.56, cy: 0.06, radius: 0.385,
+      rotation: -0.44, squashX: 0.84, squashY: 1.02,
+      variant: 1, count: 310,
+      coreOffsetX: -0.05, coreOffsetY: -0.04,
+      outerDirection: -1, isRight: false
+    });
 
-    const pushPoint = (lx, ly, layer, importance, useLeaf = false) => {
-      // Поворот и сжатие локальных координат
-      const sx = lx * squashX;
-      const sy = ly * squashY;
-      const rx = sx * rotCos - sy * rotSin;
-      const ry = sx * rotSin + sy * rotCos;
+    // 2) Центральная роза — самая крупная, пышная, анфас
+    const centerRose = generateRose({
+      cx: -0.02, cy: -0.11, radius: 0.49,
+      rotation: 0.03, squashX: 0.98, squashY: 0.99,
+      variant: 2, count: 420,
+      coreOffsetX: 0.0, coreOffsetY: -0.02,
+      outerDirection: 0, isRight: false
+    });
 
-      const nx = cx + rx * radius;
-      const ny = cy + ry * radius;
+    // 3) Правая роза — более высокий собранный бутон с наклоном вправо
+    const rightRose = generateRose({
+      cx: 0.54, cy: 0.10, radius: 0.365,
+      rotation: 0.48, squashX: 0.82, squashY: 1.06,
+      variant: 3, count: 310,
+      coreOffsetX: 0.05, coreOffsetY: -0.05,
+      outerDirection: 1, isRight: true
+    });
 
-      out.push({
-        roseId,
-        nx,
-        ny,
-        layer,
-        importance,
-        useLeaf,
-        tokenIndex: Math.floor(rng() * TOKENS.length),
-        palette: useLeaf ? 2 : (rng() < 0.72 ? 0 : 1),
-        scale: (0.052 + rng() * 0.036) * (0.82 + 0.28 * importance),
-        alpha: (0.14 + 0.26 * importance) * (0.78 + 0.22 * rng()),
-        phase: rng() * Math.PI * 2,
-        delay: 0.25 + rng() * 1.25 + layer * 0.22,
-        swirl: (rng() - 0.5) * 0.9,
-        driftR: 0.06 + rng() * 0.16
-      });
-    };
+    const leafPts = generateLeaves();
+    const pad = 30;
 
-    // 1. Спиральная сердцевина бутона (узнаваемый завиток розы)
-    const coreCount = Math.floor(count * 0.16);
-    const coreStartAngle = (isLeft ? 0.5 : isRight ? 2.1 : 0.2) + variant * 0.4;
-    for (let i = 0; i < coreCount; i++) {
-      const u = Math.pow(rng(), 0.85);
-      const theta = coreStartAngle + u * 4.6 * Math.PI;
-      // Логарифмическая спираль с мягкой волной
-      const r = (0.045 + 0.21 * Math.pow(u, 0.88)) *
-                (1 + 0.07 * Math.sin(theta * 2.0 + variant));
-      const jitterR = (rng() - 0.5) * 0.024;
-      const jitterA = (rng() - 0.5) * 0.07;
-
-      const rr = r + jitterR;
-      const a = theta + jitterA;
-      const lx = rr * Math.cos(a);
-      const ly = rr * Math.sin(a);
-
-      const imp = 0.65 + 0.35 * (1 - u * 0.45);
-      pushPoint(lx, ly, 0, imp);
-    }
-
-    // 2. Внутренние и средние чашевидные лепестки (6 ярусов по золотому углу)
-    const petalCount = Math.floor(count * 0.58);
-    const layers = 6;
-    const goldenAngle = 2.39996323;
-
-    for (let i = 0; i < petalCount; i++) {
-      const l = Math.floor(rng() * layers);
-      const uLayer = l / (layers - 1);
-
-      const layerR = 0.22 + 0.62 * Math.pow(uLayer, 0.92);
-      const petalsInLayer = 3 + (l % 3); // 3..5 лепестков в ярусе
-      const pIdx = Math.floor(rng() * petalsInLayer);
-
-      const thetaCenter = pIdx * (Math.PI * 2 / petalsInLayer) +
-                          l * goldenAngle +
-                          variant * 1.15 +
-                          (isLeft ? -0.4 : isRight ? 0.6 : 0);
-
-      // Параметр вдоль дуги лепестка [-1, 1]
-      const s = (rng() * 2 - 1) * (0.85 + 0.15 * rng());
-      const halfWidth = (0.68 - 0.22 * uLayer) * (1 + 0.08 * Math.sin(l * 2.7));
-
-      // Округлая верхушка лепестка (без острых углов)
-      const arch = Math.pow(Math.max(0, Math.cos(s * Math.PI * 0.5)), 0.72);
-      const organicWave = 1 + 0.055 * Math.cos(s * 4.5 + l * 1.3 + variant);
-
-      const rOuter = layerR * (0.72 + 0.28 * arch) * organicWave;
-      const thickness = (0.052 + 0.042 * uLayer) * arch;
-      const rInner = Math.max(0.06, rOuter - thickness);
-
-      // Смещение к верхнему краю лепестка для чёткости силуэта
-      const v = Math.pow(rng(), 0.65);
-      const r = rInner + (rOuter - rInner) * v;
-      const theta = thetaCenter + s * halfWidth;
-
-      const lx = r * Math.cos(theta);
-      const ly = r * Math.sin(theta);
-
-      // Края лепестков светятся сильнее
-      const imp = 0.32 + 0.55 * v + 0.13 * uLayer;
-      pushPoint(lx, ly, 1 + uLayer, imp);
-    }
-
-    // 3. Внешние крупные волнистые лепестки (нежные, асимметричные)
-    const outerCount = Math.floor(count * 0.19);
-    const outerPetals = 6;
-    const outerAngleOffset = (isLeft ? -0.55 : isRight ? 0.75 : -0.15) + variant * 0.7;
-
-    for (let i = 0; i < outerCount; i++) {
-      const p = Math.floor(rng() * outerPetals);
-      const thetaCenter = outerAngleOffset + p * (Math.PI * 2 / outerPetals) +
-                          (rng() - 0.5) * 0.16;
-      const s = rng() * 2 - 1;
-
-      const arch = Math.pow(Math.max(0, Math.cos(s * Math.PI * 0.5)), 0.62);
-      // Слегка вытянутые/раскрытые лепестки у разных роз
-      const baseReach = (isLeft && p === 2) ? 1.08 :
-                        (isRight && p === 4) ? 1.06 : 0.94;
-      const wave = 0.042 * Math.sin(s * 5.5 + p * 1.8 + variant);
-
-      const rOuter = baseReach * (0.76 + 0.27 * arch) + wave;
-      const rInner = Math.max(0.3, rOuter - 0.115 * arch);
-      const v = Math.pow(rng(), 0.55);
-      const r = rInner + (rOuter - rInner) * v;
-      const theta = thetaCenter + s * (0.56 + 0.07 * Math.cos(p + variant));
-
-      const lx = r * Math.cos(theta);
-      const ly = r * Math.sin(theta);
-
-      const imp = 0.28 + 0.52 * v;
-      pushPoint(lx, ly, 4.5, imp);
-    }
-
-    // 4. Мягкая дымка по контуру (убирает любые резкие границы силуэта)
-    const haloCount = Math.floor(count * 0.07);
-    for (let i = 0; i < haloCount; i++) {
-      const theta = rng() * Math.PI * 2;
-      const r = 0.88 + Math.pow(rng(), 1.6) * 0.26;
-      const lx = r * Math.cos(theta);
-      const ly = r * Math.sin(theta);
-      pushPoint(lx, ly, 5.2, 0.16 + 0.18 * rng());
-    }
-  }
-
-  // Нежные изогнутые листья и чашелистики под тремя розами (только плавные Безье)
-  function addSoftLeaves(out) {
-    const rng = createRng(9091);
-
-    const leaves = [
-      // Левый изогнутый лист
-      { p0: [-0.48, 0.28], p1: [-0.76, 0.42], p2: [-0.86, 0.62], count: 95 },
-      // Центральный нижний лист-опора
-      { p0: [-0.04, 0.38], p1: [0.04, 0.66], p2: [-0.02, 0.88], count: 110 },
-      // Правый изогнутый лист
-      { p0: [0.50, 0.30], p1: [0.76, 0.46], p2: [0.84, 0.64], count: 95 },
-      // Переходные мягкие листики между розами
-      { p0: [-0.26, 0.28], p1: [-0.34, 0.52], p2: [-0.20, 0.68], count: 75 },
-      { p0: [0.28, 0.30], p1: [0.36, 0.54], p2: [0.22, 0.70], count: 75 }
+    layers = [
+      {
+        baked: bakeLayer(leafPts, centerX, centerY, baseScale, pad, DPR),
+        delay: 0.55, swayX: 3.5, swayY: 2.5, swaySpeed: 0.42, breath: 0.008, phase: 0.5
+      },
+      {
+        baked: bakeLayer(leftRose, centerX, centerY, baseScale, pad, DPR),
+        delay: 0.10, swayX: 5.0, swayY: 3.6, swaySpeed: 0.56, breath: 0.012, phase: 1.4
+      },
+      {
+        baked: bakeLayer(rightRose, centerX, centerY, baseScale, pad, DPR),
+        delay: 0.32, swayX: 4.8, swayY: 3.4, swaySpeed: 0.52, breath: 0.012, phase: 3.1
+      },
+      {
+        baked: bakeLayer(centerRose, centerX, centerY, baseScale, pad, DPR),
+        delay: 0.22, swayX: 4.2, swayY: 3.0, swaySpeed: 0.46, breath: 0.010, phase: 2.0
+      }
     ];
 
-    for (const leaf of leaves) {
-      const [x0, y0] = leaf.p0;
-      const [x1, y1] = leaf.p1;
-      const [x2, y2] = leaf.p2;
-
-      for (let i = 0; i < leaf.count; i++) {
-        const u = rng();
-        // Квадратичная кривая Безье
-        const omt = 1 - u;
-        const bx = omt * omt * x0 + 2 * omt * u * x1 + u * u * x2;
-        const by = omt * omt * y0 + 2 * omt * u * y1 + u * u * y2;
-
-        // Касательная и нормаль для мягкой ширины листа
-        const tx = 2 * omt * (x1 - x0) + 2 * u * (x2 - x1);
-        const ty = 2 * omt * (y1 - y0) + 2 * u * (y2 - y1);
-        const len = Math.hypot(tx, ty) || 1;
-        const nx = -ty / len;
-        const ny = tx / len;
-
-        // Ширина листа: плавная арка sin(u*pi), нулевая на концах
-        const width = Math.sin(u * Math.PI) * 0.095 * (0.75 + 0.25 * Math.sin(u * 7));
-        const offset = (rng() * 2 - 1) * width;
-
-        // Небольшой органичный изгиб
-        const curveBend = Math.sin(u * Math.PI) * 0.025;
-        const fx = bx + nx * (offset + curveBend);
-        const fy = by + ny * (offset + curveBend);
-
-        out.push({
-          roseId: 9,
-          nx: fx,
-          ny: fy,
-          layer: 6,
-          importance: 0.25 + 0.25 * Math.sin(u * Math.PI),
-          useLeaf: true,
-          tokenIndex: Math.floor(rng() * TOKENS.length),
-          palette: 2,
-          scale: (0.042 + rng() * 0.024),
-          alpha: 0.12 + 0.16 * Math.sin(u * Math.PI),
-          phase: rng() * Math.PI * 2,
-          delay: 1.1 + u * 0.9 + rng() * 0.5,
-          swirl: (rng() - 0.5) * 0.5,
-          driftR: 0.05 + rng() * 0.09
-        });
-      }
+    // Немного живых ярких искр поверх
+    sparks = [];
+    const rng = createRng(7777);
+    for (let i = 0; i < 26; i++) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.pow(rng(), 0.75) * 0.82;
+      sparks.push({
+        nx: Math.cos(a) * d * 0.9,
+        ny: Math.sin(a) * d * 0.65 - 0.06,
+        token: TOKENS[Math.floor(rng() * TOKENS.length)],
+        size: 11 + rng() * 3.5,
+        phase: rng() * Math.PI * 2,
+        speed: 0.9 + rng() * 1.4,
+        alpha: 0.45 + rng() * 0.35
+      });
     }
-  }
-
-  function initScene() {
-    particles = [];
-
-    // Три отчётливо разных розы в композиции букета
-    // 1) Левая роза — чуть меньше, наклонена влево, 3/4 ракурс
-    addRose(particles, {
-      cx: -0.56, cy: 0.04, radius: 0.405,
-      rotation: -0.36, squashX: 0.87, squashY: 1.03,
-      variant: 2, count: 470, roseId: 1, isLeft: true, isRight: false
-    });
-
-    // 2) Правая роза — более собранный бутон с наклоном вправо
-    addRose(particles, {
-      cx: 0.57, cy: 0.08, radius: 0.385,
-      rotation: 0.42, squashX: 0.88, squashY: 1.02,
-      variant: 3, count: 450, roseId: 3, isLeft: false, isRight: true
-    });
-
-    // 3) Центральная роза — самая крупная, пышная, анфас, чуть выше
-    addRose(particles, {
-      cx: 0.0, cy: -0.10, radius: 0.535,
-      rotation: -0.05, squashX: 0.98, squashY: 1.0,
-      variant: 1, count: 690, roseId: 2, isLeft: false, isRight: false
-    });
-
-    // Мягкие листья для завершённости букета
-    addSoftLeaves(particles);
   }
 
   function render(now) {
     const t = (now - startTime) / 1000;
 
-    // Глубокий чёрный фон
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#020203';
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     ctx.save();
     ctx.scale(DPR, DPR);
 
-    // Масштаб композиции под любой экран (и телефон, и ПК)
-    const baseScale = Math.min(W * 0.44, H * 0.40);
+    const bouquetSwayX = Math.sin(t * 0.42) * 3.8;
+    const bouquetSwayY = Math.cos(t * 0.35) * 2.6;
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Отрисовка 4 запечённых слоёв
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i];
+      const fade = smoothstep(l.delay, l.delay + 1.4, t);
+      if (fade <= 0.004) continue;
+
+      const breath = 1 + Math.sin(t * 0.85 + l.phase) * l.breath;
+      const dx = Math.sin(t * l.swaySpeed + l.phase) * l.swayX + bouquetSwayX;
+      const dy = Math.cos(t * l.swaySpeed * 0.85 + l.phase) * l.swayY + bouquetSwayY;
+
+      const b = l.baked;
+      const pivotX = b.offsetX + b.cssW * 0.5 + dx;
+      const pivotY = b.offsetY + b.cssH * 0.5 + dy;
+
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(pivotX, pivotY);
+      ctx.scale(breath, breath);
+      ctx.drawImage(b.canvas, -b.cssW * 0.5, -b.cssH * 0.5, b.cssW, b.cssH);
+      ctx.restore();
+    }
+
+    // Живые мерцающие искры
+    const baseScale = Math.min(W * 0.49, H * 0.42);
     const centerX = W * 0.5;
     const centerY = H * 0.45;
 
-    // Лёгкое общее дыхание букета
-    const bouquetSwayX = Math.sin(t * 0.48) * 5.5;
-    const bouquetSwayY = Math.cos(t * 0.39) * 4.0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
 
-    // Свечение включаем для воздушного эффекта лепестков
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    const globalFade = smoothstep(0.4, 2.0, t);
+    if (globalFade > 0.01) {
+      for (let i = 0; i < sparks.length; i++) {
+        const s = sparks[i];
+        const flicker = 0.55 + 0.45 * Math.sin(t * s.speed + s.phase);
+        const a = s.alpha * globalFade * flicker;
+        const x = centerX + s.nx * baseScale + bouquetSwayX + Math.sin(t * 0.7 + s.phase) * 4;
+        const y = centerY + s.ny * baseScale + bouquetSwayY + Math.cos(t * 0.6 + s.phase) * 4;
 
-    for (let i = 0; i < particles.length; i++) {
-      const p = particles[i];
-
-      // Плавное появление по формуле smoothstep из оригинального кода
-      const fade = smoothstep(p.delay, p.delay + 1.65, t);
-      if (fade <= 0.004) continue;
-
-      // Индивидуальное покачивание каждой розы
-      const rosePhase = p.roseId * 1.7;
-      const roseBreath = 1 + Math.sin(t * 0.85 + rosePhase) * 0.012;
-      const roseSwayX = Math.sin(t * 0.6 + rosePhase) * 0.008;
-      const roseSwayY = Math.cos(t * 0.52 + rosePhase) * 0.006;
-
-      // Локальное смещение при сборке (закручивание к центру, без рывков)
-      const inv = 1 - fade;
-      const angSwirl = inv * p.swirl * 0.85;
-      const rDrift = inv * p.driftR;
-
-      const localX = (p.nx * roseBreath + roseSwayX) + Math.cos(p.phase + t * 0.35) * (0.0025 + rDrift);
-      const localY = (p.ny * roseBreath + roseSwayY) + Math.sin(p.phase + t * 0.31) * (0.0025 + rDrift);
-
-      const cosS = Math.cos(angSwirl);
-      const sinS = Math.sin(angSwirl);
-      const rotX = localX * cosS - localY * sinS;
-      const rotY = localX * sinS + localY * cosS;
-
-      const screenX = centerX + rotX * baseScale + bouquetSwayX * fade;
-      const screenY = centerY + rotY * baseScale + bouquetSwayY * fade;
-
-      // Лёгкое мерцание лепестков
-      const shimmer = 0.82 + 0.18 * Math.sin(t * 1.45 + p.phase);
-      const finalAlpha = p.alpha * fade * shimmer;
-
-      const paletteArr = p.palette === 0 ? SPRITES_PEARL :
-                         p.palette === 1 ? SPRITES_IVORY : SPRITES_LEAF;
-      const sprite = paletteArr[p.tokenIndex];
-
-      // Размер текста чуть меньше и деликатнее
-      const drawW = sprite.w * p.scale;
-      const drawH = sprite.h * p.scale;
-
-      ctx.globalAlpha = Math.min(1, finalAlpha);
-      ctx.drawImage(
-        sprite.canvas,
-        screenX - drawW * 0.5,
-        screenY - drawH * 0.5,
-        drawW,
-        drawH
-      );
+        ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
+        ctx.font = `400 ${s.size.toFixed(1)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+        ctx.fillText(s.token, x, y);
+      }
     }
 
     ctx.restore();
     requestAnimationFrame(render);
   }
 
-  // Запуск и плавный адаптив
-  buildSprites();
-  resize();
-  initScene();
+  buildScene();
   requestAnimationFrame(render);
 
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resize, 80);
+    resizeTimer = setTimeout(() => {
+      buildScene();
+      startTime = performance.now();
+    }, 120);
   });
 })();
 </script>
